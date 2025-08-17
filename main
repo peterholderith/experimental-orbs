@@ -1,0 +1,47 @@
+# code.py — Smooth GIF playback (no wipe) with gifio, <=300x300 recommended
+
+import time, os, displayio, gifio
+from adafruit_qualia.graphics import Displays, Graphics
+
+GIFS = ("/fulldisc_300.gif", "/fulldisc_320.gif", "/fulldisc_tiny.gif")
+
+displayio.release_displays()
+gfx = Graphics(Displays.ROUND21, default_bg=0x000000, auto_refresh=False)  # manual refresh to control paint
+display = gfx.display
+
+def find_gif(names):
+    for n in names:
+        try: os.stat(n); return n
+        except OSError: pass
+    raise OSError("No GIF found. Put fulldisc_300.gif on CIRCUITPY.")
+
+gif_path = find_gif(GIFS)
+print("Using:", gif_path)
+
+odg = gifio.OnDiskGif(gif_path)
+if odg.width > 320:
+    raise ValueError("GIF width must be <=320 on this build (got %d)" % odg.width)
+
+bmp = odg.bitmap
+# Resolve pixel shader (varies by build)
+ps = getattr(odg, "pixel_shader", None) or getattr(bmp, "pixel_shader", None)
+if ps is None:
+    from displayio import ColorConverter; ps = ColorConverter()
+
+sprite = displayio.TileGrid(bmp, pixel_shader=ps)
+group  = displayio.Group(
+    x=(display.width  - odg.width)  // 2,
+    y=(display.height - odg.height) // 2
+)
+group.append(sprite)
+display.root_group = group
+
+# Show first frame
+delay = odg.next_frame()
+display.refresh(minimum_frames_per_second=0)
+
+t0 = time.monotonic()
+while True:
+    delay = odg.next_frame()           # updates bmp in-place (no wipe)
+    display.refresh(minimum_frames_per_second=0)
+    time.sleep(delay if delay and delay > 0 else 0.001)
